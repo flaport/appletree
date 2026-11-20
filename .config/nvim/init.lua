@@ -166,11 +166,31 @@ vim.opt.rtp:prepend(lazypath)
 -- NOTE: Here is where you install your plugins.
 require('lazy').setup({
   { 'catppuccin/nvim', name = 'catppuccin', priority = 1000 },
+  {
+    'rcarriga/nvim-notify',
+    opts = {
+      timeout = 2000,
+      render = 'compact',
+      stages = 'fade',
+    },
+    config = function(_, opts)
+      local notify = require 'notify'
+      notify.setup(opts)
+      vim.notify = notify
+    end,
+  },
   'tpope/vim-sleuth', -- Detect tabstop and shiftwidth automatically
   'nvim-lualine/lualine.nvim', -- Better line at the bottom
   'vmware-archive/salt-vim',
   'akinsho/toggleterm.nvim', -- Toggle terminal vim
   'jpalardy/vim-slime', -- a vim plugin to give you some slime
+  {
+    'flaport/pip.nvim',
+    event = 'BufRead pyproject.toml',
+    config = function()
+      require('pip').setup()
+    end,
+  },
   {
     'saecki/crates.nvim',
     tag = 'stable',
@@ -188,7 +208,21 @@ require('lazy').setup({
   { 'hanschen/vim-ipython-cell', ft = { 'python' } },
   {
     'lewis6991/gitsigns.nvim',
-    opts = {},
+    event = { 'BufReadPre', 'BufNewFile' },
+    opts = {
+      current_line_blame = false,
+      current_line_blame_opts = {
+        delay = 10,
+      },
+      on_attach = function(bufnr)
+        vim.keymap.set(
+          'n',
+          '<leader>gb',
+          '<cmd>Gitsigns toggle_current_line_blame<CR>',
+          { buffer = bufnr, desc = 'Toggle [G]it [B]lame' }
+        )
+      end,
+    },
   },
   {
     'folke/todo-comments.nvim',
@@ -285,104 +319,88 @@ require('lazy').setup({
     end,
   },
 
-  { -- LSP Configuration & Plugins
-    'neovim/nvim-lspconfig',
-    opts = {
-      inlay_hints = { enabled = true },
-    },
+  { -- LSP Installation & Configuration (native Neovim 0.11+ approach)
+    'williamboman/mason.nvim',
     dependencies = {
-      -- Automatically install LSPs and related tools to stdpath for Neovim
-      { 'williamboman/mason.nvim', opts = { PATH = 'append' } },
-      'williamboman/mason-lspconfig.nvim',
       'WhoIsSethDaniel/mason-tool-installer.nvim',
 
+      -- Provides LSP server definitions (cmd, filetypes, root_markers) for vim.lsp.enable()
+      -- Neovim 0.11 has the API but doesn't ship built-in server configs yet
+      'neovim/nvim-lspconfig',
+
       -- Useful status updates for LSP.
-      -- NOTE: `opts = {}` is the same as calling `require('fidget').setup({})`
       { 'j-hui/fidget.nvim', opts = {} },
 
-      -- `neodev` configures Lua LSP for your Neovim config, runtime and plugins
-      -- used for completion, annotations and signatures of Neovim apis
-      { 'folke/neodev.nvim', opts = {} },
+      -- Configures lua_ls to understand Neovim's Lua API
+      { 'folke/lazydev.nvim', ft = 'lua', opts = {} },
     },
     config = function()
-      -- If you're wondering about lsp vs treesitter, you can check out the wonderfully
-      -- and elegantly composed help section, `:help lsp-vs-treesitter`
+      require('mason').setup { PATH = 'append' }
+
+      -- Ensure the following tools are installed via Mason
+      require('mason-tool-installer').setup {
+        ensure_installed = {
+          -- LSP servers
+          'ty',
+          'clangd',
+          'gopls',
+          'lua-language-server',
+          'ols',
+          'pyright',
+          'ruff',
+          'rust-analyzer',
+          'shellcheck',
+          'typescript-language-server',
+          'zls',
+          -- Formatters and linters
+          'clang-format',
+          'eslint-lsp',
+          'json-lsp',
+          'prettier',
+          'stylua',
+          'terraform-ls',
+        },
+      }
 
       --  This function gets run when an LSP attaches to a particular buffer.
-      --    That is to say, every time a new file is opened that is associated with
-      --    an lsp (for example, opening `main.rs` is associated with `rust_analyzer`) this
-      --    function will be executed to configure the current buffer
       vim.api.nvim_create_autocmd('LspAttach', {
         group = vim.api.nvim_create_augroup('kickstart-lsp-attach', { clear = true }),
         callback = function(event)
-          -- NOTE: Remember that Lua is a real programming language, and as such it is possible
-          -- to define small helper and utility functions so you don't have to repeat yourself.
-          --
-          -- In this case, we create a function that lets us more easily define mappings specific
-          -- for LSP related items. It sets the mode, buffer and description for us each time.
           local map = function(keys, func, desc)
             vim.keymap.set('n', keys, func, { buffer = event.buf, desc = 'LSP: ' .. desc })
           end
 
-          -- Jump to the definition of the word under your cursor.
-          --  This is where a variable was first declared, or where a function is defined, etc.
-          --  To jump back, press <C-t>.
           map('gd', require('telescope.builtin').lsp_definitions, '[G]oto [D]efinition')
-
-          -- Find references for the word under your cursor.
           map('gr', require('telescope.builtin').lsp_references, '[G]oto [R]eferences')
-
-          -- Jump to the implementation of the word under your cursor.
-          --  Useful when your language has ways of declaring types without an actual implementation.
           map('gI', require('telescope.builtin').lsp_implementations, '[G]oto [I]mplementation')
-
-          -- Jump to the type of the word under your cursor.
-          --  Useful when you're not sure what type a variable is and you want to see
-          --  the definition of its *type*, not where it was *defined*.
           map('<leader>D', require('telescope.builtin').lsp_type_definitions, 'Type [D]efinition')
-
-          -- Fuzzy find all the symbols in your current document.
-          --  Symbols are things like variables, functions, types, etc.
           map(
             '<leader>ds',
             require('telescope.builtin').lsp_document_symbols,
             '[D]ocument [S]ymbols'
           )
-
-          -- Fuzzy find all the symbols in your current workspace.
-          --  Similar to document symbols, except searches over your entire project.
           map(
             '<leader>sW',
             require('telescope.builtin').lsp_dynamic_workspace_symbols,
             '[W]orkspace [S]ymbols'
           )
-
-          -- Rename the variable under your cursor.
-          --  Most Language Servers support renaming across files, etc.
           map('<leader>rn', vim.lsp.buf.rename, '[R]e[n]ame')
-
-          -- Execute a code action, usually your cursor needs to be on top of an error
-          -- or a suggestion from your LSP for this to activate.
           map('<leader>ca', vim.lsp.buf.code_action, '[C]ode [A]ction')
-
-          -- Opens a popup that displays documentation about the word under your cursor
-          --  See `:help K` for why this keymap.
           map('K', vim.lsp.buf.hover, 'Hover Documentation')
-
-          -- WARN: This is not Goto Definition, this is Goto Declaration.
-          --  For example, in C this would take you to the header.
           map('gD', vim.lsp.buf.declaration, '[G]oto [D]eclaration')
 
-          -- The following two autocommands are used to highlight references of the
-          -- word under your cursor when your cursor rests there for a little while.
-          --    See `:help CursorHold` for information about when this is executed
-          --
-          -- When you move your cursor, the highlights will be cleared (the second autocommand).
           local client = vim.lsp.get_client_by_id(event.data.client_id)
           if client and client.server_capabilities.documentHighlightProvider then
             vim.api.nvim_create_autocmd({ 'CursorHold', 'CursorHoldI' }, {
               buffer = event.buf,
-              callback = vim.lsp.buf.document_highlight,
+              callback = function()
+                for _, c in ipairs(vim.lsp.get_clients { bufnr = event.buf }) do
+                  if c.server_capabilities.documentHighlightProvider then
+                    vim.lsp.buf.document_highlight()
+                    return
+                  end
+                end
+              end,
             })
 
             vim.api.nvim_create_autocmd({ 'CursorMoved', 'CursorMovedI' }, {
@@ -401,11 +419,9 @@ require('lazy').setup({
       })
 
       -- Diagnostic Config
-      -- See :help vim.diagnostic.Opts
       vim.diagnostic.config {
         severity_sort = true,
         float = { border = 'rounded', source = 'if_many' },
-        -- underline = { severity = vim.diagnostic.severity.WARN },
         signs = vim.g.have_nerd_font and {
           text = {
             [vim.diagnostic.severity.ERROR] = '󰅚 ',
@@ -436,140 +452,90 @@ require('lazy').setup({
         },
       }
 
-      -- LSP servers and clients are able to communicate to each other what features they support.
-      --  By default, Neovim doesn't support everything that is in the LSP specification.
-      --  When you add nvim-cmp, luasnip, etc. Neovim now has *more* capabilities.
-      --  So, we create new capabilities with nvim cmp, and then broadcast that to the servers.
+      -- Broadcast nvim-cmp capabilities to all LSP servers
       local capabilities = vim.lsp.protocol.make_client_capabilities()
       capabilities =
         vim.tbl_deep_extend('force', capabilities, require('cmp_nvim_lsp').default_capabilities())
+      vim.lsp.config('*', { capabilities = capabilities })
 
-      -- Enable the following language servers
-      --  Feel free to add/remove any LSPs that you want here. They will automatically be installed.
-      --
-      --  Add any additional override configuration in the following tables. Available keys are:
-      --  - cmd (table): Override the default command used to start the server
-      --  - filetypes (table): Override the default list of associated filetypes for the server
-      --  - capabilities (table): Override fields in capabilities. Can be used to disable certain LSP features.
-      --  - settings (table): Override the default settings passed when initializing the server.
-      --        For example, to see the options for `lua_ls`, you could go to: https://luals.github.io/wiki/settings/
-      local servers = {
-        mypy = { enabled = false },
-        pylsp = {
-          enabled = false,
-          settings = {
-            pylsp = {
-              configurationSources = { 'flake8' },
-              plugins = {
-                autopep8 = { enabled = false },
-                black = { enabled = true },
-                flake8 = { enabled = false },
-                jedi_completion = { enabled = true },
-                jedi_definition = { enabled = true },
-                jedi_hover = { enabled = true },
-                jedi_references = { enabled = true },
-                jedi_signature_help = { enabled = true },
-                jedi_symbols = { enabled = true },
-                mccabe = { enabled = false },
-                preload = { enabled = false },
-                pycodestyle = { enabled = false },
-                pydocstyle = { enabled = false },
-                pyflakes = { enabled = false },
-                pylint = { enabled = false },
-                rope_autoimport = { enabled = false },
-                rope_completion = { enabled = false },
-                yapf = { enabled = false },
-              },
-            },
+      -- Server-specific settings
+      vim.lsp.config('ruff', {
+        settings = {
+          ruff = {
+            hint = { enable = true },
           },
         },
-        pyright = {
-          enabled = true,
-          hint = { enable = false },
-          capabilities = (function()
-            local caps = vim.lsp.protocol.make_client_capabilities()
-            caps.textDocument.publishDiagnostics.tagSupport.valueSet = { 2 }
-            return caps
-          end)(),
-          settings = {
-            python = {
-              analysis = {
-                useLibraryCodeForTypes = true,
-                diagnosticSeverityOverrides = {
-                  reportUnusedVariable = 'warning', -- or anything
-                },
-                typeCheckingMode = 'basic',
-              },
-            },
-          },
-        },
-        clangd = {},
-        gopls = {},
-        shellcheck = {},
-        ts_ls = {},
-        ols = {},
-        ruff = {
-          hint = { enable = true },
-        },
-        zls = {},
-        rust_analyzer = {
-          hint = { enable = true },
-          check = { allTargets = true },
-          diagnostics = { disable = { 'needless-return' } },
-        },
-        lua_ls = {
-          -- cmd = {...},
-          -- filetypes = { ...},
-          -- capabilities = {},
-          settings = {
-            Lua = {
-              completion = {
-                callSnippet = 'Replace',
-              },
-              hint = { enable = true },
-              -- You can toggle below to ignore Lua_LS's noisy `missing-fields` warnings
-              -- diagnostics = { disable = { 'missing-fields' } },
-            },
-          },
-        },
-      }
-
-      -- Ensure the servers and tools above are installed
-      --  To check the current status of installed tools and/or manually install
-      --  other tools, you can run
-      --    :Mason
-      require('mason').setup()
-
-      -- You can add other tools here that you want Mason to install
-      -- for you, so that they are available from within Neovim.
-      local ensure_installed = vim.tbl_keys(servers or {})
-      vim.list_extend(ensure_installed, {
-        'ruff',
-        'clang-format',
-        'json-lsp',
-        'ols',
-        'prettier',
-        'stylua',
-        'terraformls',
-        -- 'rustfmt', -- needs to be installed with rustup instead.
       })
-      require('mason-tool-installer').setup { ensure_installed = ensure_installed }
 
-      require('mason-lspconfig').setup {
-        ensure_installed = {},
-        automatic_installation = true,
-        handlers = {
-          function(server_name)
-            local server = servers[server_name] or {}
-            -- This handles overriding only values explicitly passed
-            -- by the server configuration above. Useful when disabling
-            -- certain features of an LSP (for example, turning off formatting for tsserver)
-            server.capabilities =
-              vim.tbl_deep_extend('force', {}, capabilities, server.capabilities or {})
-            require('lspconfig')[server_name].setup(server)
-          end,
+      vim.lsp.config('rust_analyzer', {
+        settings = {
+          ['rust-analyzer'] = {
+            hint = { enable = true },
+            check = { allTargets = true },
+            diagnostics = { disable = { 'needless-return' } },
+          },
         },
+      })
+
+      vim.lsp.config('lua_ls', {
+        settings = {
+          Lua = {
+            completion = {
+              callSnippet = 'Replace',
+            },
+            hint = { enable = true },
+          },
+        },
+      })
+
+      -- Filter pyright diagnostics on lines where ty already reports an error
+      vim.lsp.config('pyright', {})
+
+      -- Enable LSP servers
+      vim.lsp.enable {
+        'ty',
+        'clangd',
+        'eslint',
+        'gopls',
+        'ts_ls',
+        'ols',
+        'pyright',
+        'ruff',
+        'zls',
+        'rust_analyzer',
+        'lua_ls',
       }
+
+      local function enable_lsp(name)
+        vim.lsp.enable(name, true)
+        vim.cmd 'e'
+        vim.notify(name .. ' enabled', vim.log.levels.INFO)
+      end
+
+      local function disable_lsp(name)
+        vim.lsp.enable(name, false)
+        for _, client in ipairs(vim.lsp.get_clients { name = name }) do
+          client:stop()
+        end
+        vim.cmd 'e'
+        vim.notify(name .. ' disabled', vim.log.levels.INFO)
+      end
+
+      vim.keymap.set('n', '<leader>ty', function()
+        if #vim.lsp.get_clients { name = 'ty' } > 0 then
+          disable_lsp 'ty'
+        else
+          enable_lsp 'ty'
+        end
+      end, { desc = 'Toggle [ty] type checker' })
+
+      vim.keymap.set('n', '<leader>pr', function()
+        if #vim.lsp.get_clients { name = 'pyright' } > 0 then
+          disable_lsp 'pyright'
+        else
+          enable_lsp 'pyright'
+        end
+      end, { desc = 'Toggle [P]y[r]ight type checker' })
     end,
   },
 
@@ -618,6 +584,9 @@ require('lazy').setup({
         },
         rust = {
           'rustfmt',
+        },
+        odin = {
+          'odinfmt',
         },
       },
     },
@@ -784,6 +753,7 @@ require('lazy').setup({
   },
   { -- Highlight, edit, and navigate code
     'nvim-treesitter/nvim-treesitter',
+    branch = 'master',
     build = ':TSUpdate',
     opts = {
       ensure_installed = {

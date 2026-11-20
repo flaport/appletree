@@ -172,8 +172,12 @@ local function markview_resize(delta)
 end
 
 -- narrow / widen the markview splitview preview
-map('n', '<C-S-h>', function() markview_resize(5) end, opts)
-map('n', '<C-S-l>', function() markview_resize(-5) end, opts)
+map('n', '<C-S-h>', function()
+  markview_resize(5)
+end, opts)
+map('n', '<C-S-l>', function()
+  markview_resize(-5)
+end, opts)
 
 -- move to first non-whitespace of next line
 -- <C-m> " standard vim keybinding
