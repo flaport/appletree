@@ -240,4 +240,3 @@ alias svim="sudo nvim"
 if which uv > /dev/null 2> /dev/null; then
   eval "$(uv generate-shell-completion zsh)"
 fi
-
